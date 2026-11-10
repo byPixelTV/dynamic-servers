@@ -26,7 +26,8 @@ class StopAndDeleteDynamicServer implements ShouldQueue
     public int $timeout = 90;
 
     public function __construct(
-        public int $serverId
+        public int $serverId,
+        public bool $requireDaemonDeletion = false
     ) {
     }
 
@@ -108,6 +109,10 @@ class StopAndDeleteDynamicServer implements ShouldQueue
             try {
                 $repository->delete();
             } catch (Throwable $exception) {
+                if ($this->requireDaemonDeletion) {
+                    throw $exception;
+                }
+
                 Log::warning(
                     'Could not delete dynamic server from Wings.',
                     [

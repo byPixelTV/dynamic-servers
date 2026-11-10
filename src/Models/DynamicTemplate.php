@@ -20,6 +20,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $port_range_start
  * @property int $port_range_end
  * @property int $min_servers
+ * @property string|null $rebuild_token
+ * @property string|null $rebuild_error
  * @property bool $auto_creation
  * @property string|null $image
  * @property string|null $startup
@@ -68,7 +70,7 @@ class DynamicTemplate extends Model
     protected static function booted(): void
     {
         static::saved(function (DynamicTemplate $template): void {
-            if (!$template->auto_creation) {
+            if (!$template->auto_creation || $template->rebuild_token) {
                 return;
             }
 

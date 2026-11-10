@@ -8,12 +8,12 @@ use App\Models\Server;
 use App\Repositories\Daemon\DaemonServerRepository;
 use ByPixelTV\Dynamicservers\Filament\Admin\Resources\DynamicTemplateResource;
 use ByPixelTV\Dynamicservers\Jobs\AutoScaleDynamicTemplate;
-use ByPixelTV\Dynamicservers\Jobs\StopAndDeleteDynamicServer;
 use ByPixelTV\Dynamicservers\Livewire\TemplateFileManager;
 use ByPixelTV\Dynamicservers\Models\DynamicTemplate;
 use ByPixelTV\Dynamicservers\Models\DynamicTemplateServer;
 use ByPixelTV\Dynamicservers\Repositories\DynamicServerCommandRepository;
 use ByPixelTV\Dynamicservers\Services\DynamicServerCreationService;
+use ByPixelTV\Dynamicservers\Services\DynamicServerLifecycleService;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms;
@@ -30,6 +30,7 @@ use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Log;
 use Throwable;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class EditDynamicTemplate extends EditRecord
 {
@@ -305,6 +306,14 @@ class EditDynamicTemplate extends EditRecord
                                 })
                                 ->columnSpanFull(),
 
+                            TextEntry::make('rebuild_status')
+                                ->label('Rebuild status')
+                                ->state(fn (): string => $this->getRecord()->rebuild_error
+                                    ?: ($this->getRecord()->rebuild_token
+                                        ? 'Deleting existing servers. Auto healing will resume when deletion is complete.'
+                                        : 'No rebuild in progress.'))
+                                ->columnSpanFull(),
+
                             Forms\Components\Toggle::make('auto_creation')
                                 ->inline(false)
                                 ->columnSpanFull(),
@@ -561,7 +570,8 @@ class EditDynamicTemplate extends EditRecord
                 ->color('danger')
                 ->visible(
                     fn (): bool =>
-                    DynamicTemplateServer::query()
+                    (bool) $this->getRecord()->rebuild_token
+                    || DynamicTemplateServer::query()
                         ->where(
                             'dynamic_template_id',
                             $this->getRecord()->getKey()
@@ -581,49 +591,58 @@ class EditDynamicTemplate extends EditRecord
                 })
                 ->modalDescription(
                     'Every server will first be stopped gracefully. '
-                    . 'If a server does not stop within 30 seconds, '
+                    . 'If a server does not stop within 60 seconds, '
                     . 'it will be forcefully stopped. '
                     . 'Auto creation will also be disabled.'
                 )
                 ->modalSubmitActionLabel(
                     'Stop & delete all servers'
                 )
-                ->action(function (): void {
-                    /** @var DynamicTemplate $record */
-                    $record = $this->getRecord();
-
-                    $record->update([
-                        'auto_creation' => false,
-                    ]);
-
-                    $serverIds = DynamicTemplateServer::query()
-                        ->where(
-                            'dynamic_template_id',
-                            $record->getKey()
-                        )
-                        ->pluck('server_id');
-
-                    if ($serverIds->isEmpty()) {
-                        Notification::make()
-                            ->title('No dynamic servers found')
-                            ->warning()
-                            ->send();
-
+                ->authorize(fn (): bool => auth()->user()->can('update', $this->getRecord()))
+                ->action(function (DynamicServerLifecycleService $lifecycle): void {
+                    try {
+                        $count = $lifecycle->stop($this->getRecord());
+                    } catch (HttpExceptionInterface $exception) {
+                        Notification::make()->title('Template is busy')->body($exception->getMessage())->warning()->send();
                         return;
                     }
-
-                    foreach ($serverIds as $serverId) {
-                        StopAndDeleteDynamicServer::dispatch(
-                            (int) $serverId
-                        );
-                    }
-
+                    $this->refreshFormData(['auto_creation']);
                     Notification::make()
                         ->title('Server shutdown started')
-                        ->body(
-                            $serverIds->count()
-                            . ' server(s) are now being stopped and deleted.'
-                        )
+                        ->body("{$count} server(s) queued for stop and deletion. Auto creation is disabled.")
+                        ->success()
+                        ->send();
+                }),
+
+            Action::make('rebuild_all_servers')
+                ->label('Rebuild all servers')
+                ->icon('tabler-refresh')
+                ->color('warning')
+                ->visible(
+                    fn (): bool => DynamicTemplateServer::query()
+                        ->where('dynamic_template_id', $this->getRecord()->getKey())
+                        ->exists()
+                )
+                ->authorize(fn (): bool => auth()->user()->can('update', $this->getRecord()))
+                ->requiresConfirmation()
+                ->modalHeading('Rebuild all dynamic servers?')
+                ->modalDescription(
+                    'All existing servers will be stopped and deleted. After every server is deleted, '
+                    . 'new servers will be created from the template to reach its minimum server count. '
+                    . 'Auto creation will be enabled. This also retries a failed rebuild.'
+                )
+                ->modalSubmitActionLabel('Stop, delete & rebuild')
+                ->action(function (DynamicServerLifecycleService $lifecycle): void {
+                    try {
+                        $lifecycle->rebuild($this->getRecord());
+                    } catch (HttpExceptionInterface $exception) {
+                        Notification::make()->title('Rebuild unavailable')->body($exception->getMessage())->warning()->send();
+                        return;
+                    }
+                    $this->refreshFormData(['auto_creation']);
+                    Notification::make()
+                        ->title('Server rebuild queued')
+                        ->body('Servers will be replaced after all existing servers are deleted. Auto healing is enabled.')
                         ->success()
                         ->send();
                 }),

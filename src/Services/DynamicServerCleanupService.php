@@ -7,6 +7,7 @@ use App\Repositories\Daemon\DaemonServerRepository;
 use ByPixelTV\Dynamicservers\Models\DynamicTemplateServer;
 use ByPixelTV\Dynamicservers\Support\DynamicServerPowerState;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 class DynamicServerCleanupService
@@ -33,6 +34,10 @@ class DynamicServerCleanupService
         Server $server,
         DynamicTemplateServer $dynamicServer
     ): void {
+        if ($dynamicServer->template?->rebuild_token || $server->status !== null || Cache::has("dynamicservers:deleting:{$server->getKey()}")) {
+            return;
+        }
+
         try {
             /** @var DaemonServerRepository $repository */
             $repository = app(DaemonServerRepository::class);
@@ -103,8 +108,6 @@ class DynamicServerCleanupService
         }
 
         try {
-            $dynamicServer->delete();
-
             $server->delete();
 
             Log::info('Dynamic server deleted successfully.', [

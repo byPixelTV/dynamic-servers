@@ -60,6 +60,11 @@ class MonitorDynamicServer implements ShouldQueue
             return;
         }
 
+        // The rebuild coordinator owns deletion until the old fleet is gone.
+        if ($dynamicServer->template?->rebuild_token) {
+            return;
+        }
+
         $lock = Cache::lock(
             "dynamicservers:monitor:{$server->getKey()}",
             10

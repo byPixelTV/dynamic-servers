@@ -28,10 +28,19 @@ class DynamicServerCreationService
      * @throws NoViableAllocationException
      * @throws  Throwable
      */
-    public function create(DynamicTemplate $template): Server
+    public function create(DynamicTemplate $template, bool $requireAutoCreation = false): Server
     {
-        $template->refresh();
+        return DynamicServerLifecycleService::locked($template->getKey(), function () use ($template, $requireAutoCreation) {
+            $template->refresh();
+            abort_if($requireAutoCreation && !$template->auto_creation, 409, 'Auto creation is disabled.');
+            abort_if((bool) $template->rebuild_token, 409, 'Server creation is paused while this template is rebuilding.');
 
+            return $this->createServer($template);
+        });
+    }
+
+    protected function createServer(DynamicTemplate $template): Server
+    {
         if (!$template->owner_id || !$template->owner()->exists()) {
             throw new RuntimeException(
                 'The configured server owner no longer exists.'

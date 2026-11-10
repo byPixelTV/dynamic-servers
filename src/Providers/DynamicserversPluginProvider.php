@@ -5,6 +5,7 @@ namespace ByPixelTV\Dynamicservers\Providers;
 use App\Enums\ConsoleWidgetPosition;
 use App\Filament\Server\Pages\Console;
 use App\Models\Role;
+use App\Models\ApiKey;
 use App\Models\Server;
 use ByPixelTV\Dynamicservers\Filament\Server\Widgets\DynamicServerPowerWatcher;
 use ByPixelTV\Dynamicservers\Jobs\AutoScaleDynamicTemplate;
@@ -13,6 +14,7 @@ use ByPixelTV\Dynamicservers\Models\DynamicTemplateServer;
 use ByPixelTV\Dynamicservers\Policies\DynamicTemplatePolicy;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 
 class DynamicserversPluginProvider extends ServiceProvider
@@ -25,6 +27,8 @@ class DynamicserversPluginProvider extends ServiceProvider
                 DynamicServerPowerWatcher::class,
             ]
         );
+
+        ApiKey::registerCustomResourceName('dynamicTemplate');
 
         Role::registerCustomPermissions([
             'dynamicTemplate' => [
@@ -45,6 +49,13 @@ class DynamicserversPluginProvider extends ServiceProvider
 
     public function boot(): void
     {
+        if (!$this->app->routesAreCached()) {
+            Route::middleware(['api', 'application-api', 'throttle:api.application'])
+                ->prefix('api/application/dynamicservers')
+                ->name('api.application.dynamicservers.')
+                ->group(__DIR__ . '/../../routes/api.php');
+        }
+
         Gate::policy(
             DynamicTemplate::class,
             DynamicTemplatePolicy::class
@@ -84,6 +95,7 @@ class DynamicserversPluginProvider extends ServiceProvider
             if (
                 !$template
                 || !$template->auto_creation
+                || $template->rebuild_token
             ) {
                 return;
             }

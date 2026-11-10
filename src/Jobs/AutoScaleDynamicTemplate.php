@@ -52,7 +52,7 @@ class AutoScaleDynamicTemplate implements ShouldQueue
             'min_servers' => (int) $template->min_servers,
         ]);
 
-        if (!$template->auto_creation) {
+        if (!$template->auto_creation || $template->rebuild_token) {
             Log::debug('AutoScale job stopped because auto creation is disabled.', [
                 'template_id' => $template->getKey(),
             ]);
@@ -66,7 +66,7 @@ class AutoScaleDynamicTemplate implements ShouldQueue
 
         $lock = Cache::lock(
             "dynamicservers:autoscale:{$template->getKey()}",
-            30
+            180
         );
 
         if (!$lock->get()) {
@@ -177,8 +177,13 @@ class AutoScaleDynamicTemplate implements ShouldQueue
 
         for ($i = 0; $i < $amountToCreate; $i++) {
             try {
+                $template->refresh();
+                if (!$template->auto_creation || $template->rebuild_token) {
+                    break;
+                }
                 $server = $creationService->create(
-                    $template
+                    $template,
+                    true
                 );
 
                 Log::info('Auto-created dynamic server.', [

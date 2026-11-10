@@ -2,7 +2,7 @@
     "id": "dynamicservers",
     "name": "dynamicservers",
     "author": "byPixelTV",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Allows you to create servers that get loaded by a template and get deleted after they got stopped, just like popular Minecraft clouds allow you to do.",
     "category": "plugin",
     "url": null,
