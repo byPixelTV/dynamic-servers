@@ -290,6 +290,7 @@ final class DynamicServersTest extends TestCase
     {
         $this->app->instance(Factory::class, new Factory);
         Http::fake([
+            'wings.example/api/servers/missing?keep_backups=1' => Http::response([], 404),
             'wings.example/api/servers/missing' => Http::response([], 404),
             'wings.example/api/servers/broken' => Http::response([], 503),
         ]);
@@ -300,6 +301,11 @@ final class DynamicServersTest extends TestCase
         $repository->setServer($server);
         self::assertSame(['state' => 'missing'], $repository->getDetails());
         $repository->delete(); // A repeated deletion is successful after a confirmed 404.
+        $repository->delete(keepBackups: true);
+        Http::assertSent(fn ($request) => $request->method() === 'DELETE'
+            && $request->url() === 'http://wings.example/api/servers/missing');
+        Http::assertSent(fn ($request) => $request->method() === 'DELETE'
+            && $request->url() === 'http://wings.example/api/servers/missing?keep_backups=1');
         $server->uuid = 'broken';
         try {
             $repository->getDetails();

@@ -25,10 +25,12 @@ class DynamicServerRepository extends DaemonServerRepository
         }
     }
 
-    public function delete(): void
+    public function delete(bool $keepBackups = false): void
     {
+        $path = "/api/servers/{$this->server->uuid}" . ($keepBackups ? '?keep_backups=1' : '');
+
         try {
-            $this->getHttpClient()->delete("/api/servers/{$this->server->uuid}")->throw();
+            $this->getHttpClient()->delete($path)->throw();
         } catch (RequestException $exception) {
             // Retrying after Wings deleted a server but the database write
             // failed must still be able to complete the database cleanup.
